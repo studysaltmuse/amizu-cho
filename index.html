@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#7a3b2e">
+<meta name="color-scheme" content="light">
+<title>編み図帖 — 模様を描いて、段を数えて編む</title>
+<meta name="description" content="編み図をマス目に描き、左右対称と繰り返しプレビューで模様を確かめ、段カウンターで編み進める帖。ゲージ計算、棚への保存、PNGと共有リンクの書き出しつき。">
+<style>
+:root{
+  --paper:#f6f0e2; --paper2:#efe4cd; --card:#fffaf0; --ink:#33261d; --muted:#6f5d4f;
+  --terra:#a34a32; --terra-d:#7a3b2e; --indigo:#33506e; --sage:#5f7355; --gold:#b07d2b;
+  --line:#d8c8a8; --line2:#b49b72; --focus:#1d5fa8;
+  --r-s:4px; --r-m:8px; --r-l:12px; --r-xl:16px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);
+  font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif;line-height:1.65}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:var(--r-s)}
+button,input,select{font:inherit}
+button{cursor:pointer}
+.wrap{max-width:1120px;margin:0 auto;padding:20px 16px 64px}
+header{border-bottom:3px double var(--line2);padding:8px 0 16px;margin-bottom:20px}
+h1{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:clamp(30px,5vw,44px);
+  margin:0;letter-spacing:.08em;color:var(--terra-d)}
+h1 .en{display:block;font-family:inherit;font-size:13px;letter-spacing:.28em;color:var(--muted);margin-top:4px}
+.lede{margin:10px 0 0;color:var(--muted);max-width:44em}
+.rank{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:14px;font-size:14px}
+.rank b{color:var(--terra-d);font-variant-numeric:tabular-nums}
+.layout{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(280px,.85fr);gap:24px;align-items:start}
+@media(max-width:860px){.layout{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:var(--r-xl);
+  box-shadow:0 1px 2px rgba(51,38,29,.08),0 8px 24px rgba(51,38,29,.07);padding:18px;margin-bottom:20px}
+.panel h2{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:20px;margin:0 0 4px;color:var(--terra-d)}
+.panel .sub{margin:0 0 14px;color:var(--muted);font-size:13.5px}
+/* 編み図 */
+.chart-frame{background:#fffdf6;border:2px solid var(--line2);border-radius:var(--r-m);padding:10px}
+.chart{display:grid;width:100%;aspect-ratio:1;touch-action:none;user-select:none;-webkit-user-select:none}
+.cell{border:0;border-right:1px solid #e3d5b8;border-bottom:1px solid #e3d5b8;background:transparent;
+  padding:0;display:flex;align-items:center;justify-content:center;
+  font-size:clamp(10px,2.4vw,19px);line-height:1;color:var(--ink);border-radius:0;min-width:0}
+.cell.edge-r{border-right:1px solid var(--line2)}
+.cell.edge-b{border-bottom:1px solid var(--line2)}
+.cell.now{background:#f7ddc9;box-shadow:inset 0 0 0 2px var(--terra)}
+.cell.s1{color:var(--indigo)} .cell.s2{color:var(--terra);font-weight:700}
+.cell.s3,.cell.s4{color:var(--sage);font-weight:700}
+.cell.s5{color:var(--gold);font-weight:700} .cell.s6{color:#8a4a6b;font-weight:700}
+.cell.s7{color:#4a6b8a;font-weight:700}
+.chart-note{display:flex;justify-content:space-between;gap:12px;margin-top:8px;font-size:13px;color:var(--muted)}
+.chart-note b{color:var(--terra-d);font-variant-numeric:tabular-nums}
+/* 記号パレット */
+.palette{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:8px}
+.sym{min-height:56px;border:1px solid var(--line);border-radius:var(--r-m);background:#fffdf6;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:6px 2px}
+.sym .g{font-size:20px;line-height:1.1;min-height:22px}
+.sym .n{font-size:11.5px;color:var(--muted)}
+.sym[aria-pressed="true"]{border-color:var(--terra);box-shadow:inset 0 0 0 2px var(--terra);background:#fbeedd}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}
+.btn{min-height:44px;padding:8px 16px;border-radius:var(--r-m);border:1px solid var(--line2);
+  background:#fffdf6;color:var(--ink);font-weight:700}
+.btn:hover{border-color:var(--terra)}
+.btn.primary{background:var(--terra);border-color:var(--terra-d);color:#fff8ee}
+.btn.primary:hover{background:var(--terra-d)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+label.chk{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-weight:700;cursor:pointer}
+label.chk input{width:20px;height:20px;accent-color:var(--terra)}
+select,input[type="text"],input[type="number"]{min-height:44px;padding:8px 10px;border:1px solid var(--line2);
+  border-radius:var(--r-m);background:#fffdf6;color:var(--ink);font-size:16px}
+.field{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted);font-weight:700}
+.field input{width:100%}
+.gauge-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.result{margin-top:14px;background:var(--paper2);border-radius:var(--r-m);padding:12px 14px;font-size:14.5px}
+.result b{font-variant-numeric:tabular-nums;color:var(--terra-d)}
+canvas.repeat{width:100%;height:auto;display:block;background:#fffdf6;border:1px solid var(--line);border-radius:var(--r-m)}
+.counter{display:flex;align-items:center;gap:12px}
+.counter .big{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:40px;line-height:1;
+  color:var(--terra-d);font-variant-numeric:tabular-nums;min-width:2.2em;text-align:center}
+.progress{height:10px;background:var(--paper2);border-radius:99px;overflow:hidden;margin-top:12px}
+.progress i{display:block;height:100%;background:var(--terra);border-radius:99px;
+  transition:width .25s ease}
+@media(prefers-reduced-motion:reduce){.progress i{transition:none}}
+.shelf{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.shelf li{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:var(--r-m);
+  padding:8px 10px;background:#fffdf6}
+.shelf .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+.shelf .meta{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.shelf button{min-height:44px;padding:6px 12px}
+.empty{color:var(--muted);font-size:14px;border:1px dashed var(--line2);border-radius:var(--r-m);padding:14px;text-align:center}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,16px);opacity:0;pointer-events:none;
+  background:var(--ink);color:#fff8ee;padding:10px 18px;border-radius:99px;font-size:14px;font-weight:700;
+  transition:opacity .2s ease,transform .2s ease;max-width:92vw;text-align:center;z-index:20}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+footer{margin-top:8px;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>編み図帖<span class="en">AMIZU-CHŌ — KNITTING CHART LEDGER</span></h1>
+  <p class="lede">模様をマス目に描いて、繰り返しの姿を確かめ、段を数えながら編む帖です。編み図は下の段から編み始めます。奇数段は右から左、偶数段は左から右へ読みます。</p>
+  <div class="rank" aria-live="polite">
+    <span>位 <b id="rankName">糸をほどく人</b></span>
+    <span>編んだ段 <b id="totalRows">0</b></span>
+    <span>編み上がり <b id="completions">0</b> 枚</span>
+    <span>棚の編み図 <b id="shelfCount">0</b> 点</span>
+  </div>
+</header>
+
+<div class="layout">
+  <section class="panel" aria-labelledby="chartH">
+    <h2 id="chartH">編み図</h2>
+    <p class="sub">記号を選んでマスを押す・なぞると描けます。いま編む段は薄茶色に光ります。</p>
+    <div class="chart-frame">
+      <div class="chart" id="chart" role="grid" aria-label="編み図のマス目"></div>
+      <div class="chart-note"><span>← 偶数段は左から</span><span>いま <b id="nowRowLabel">1</b> 段目</span><span>奇数段は右から →</span></div>
+    </div>
+    <div class="row">
+      <label class="field" style="flex-direction:row;align-items:center;gap:8px">大きさ
+        <select id="sizeSel" aria-label="編み図の大きさ">
+          <option value="12">12 × 12</option>
+          <option value="16">16 × 16</option>
+          <option value="20">20 × 20</option>
+        </select>
+      </label>
+      <label class="chk"><input type="checkbox" id="mirrorChk"> 左右対称に描く</label>
+      <button class="btn" id="undoBtn" type="button">ひとつ戻す</button>
+      <button class="btn" id="clearBtn" type="button">全部ほどく</button>
+    </div>
+  </section>
+
+  <div>
+    <section class="panel" aria-labelledby="symH">
+      <h2 id="symH">記号</h2>
+      <p class="sub">使う記号を選んでください。空白は表編みです。</p>
+      <div class="palette" id="palette" role="group" aria-label="編み記号"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="counterH">
+      <h2 id="counterH">段カウンター</h2>
+      <p class="sub">1段編み終えたら進めてください。最上段を終えると編み上がり1枚です。</p>
+      <div class="counter">
+        <button class="btn" id="rowPrev" type="button" aria-label="1段戻る">− 戻る</button>
+        <div class="big"><span id="rowNum">1</span><span style="font-size:16px"> 段目</span></div>
+        <button class="btn primary" id="rowNext" type="button">編めた、次へ</button>
+      </div>
+      <div class="progress" aria-hidden="true"><i id="rowBar" style="width:0%"></i></div>
+    </section>
+
+    <section class="panel" aria-labelledby="repeatH">
+      <h2 id="repeatH">繰り返しの姿</h2>
+      <p class="sub">模様を横に3つ、縦に2つ並べたときの見え方です。つなぎ目で模様が切れていないか確かめられます。</p>
+      <canvas class="repeat" id="repeatCanvas" width="720" height="480" aria-label="模様を繰り返し並べたプレビュー"></canvas>
+    </section>
+
+    <section class="panel" aria-labelledby="gaugeH">
+      <h2 id="gaugeH">ゲージ計算</h2>
+      <p class="sub">10cm角の目数・段数と、作りたい大きさから必要数を出します。</p>
+      <div class="gauge-grid">
+        <label class="field">10cmの目数<input type="number" id="gSts" min="1" max="80" step="0.5" inputmode="decimal"></label>
+        <label class="field">10cmの段数<input type="number" id="gRows" min="1" max="100" step="0.5" inputmode="decimal"></label>
+        <label class="field">作りたい幅（cm）<input type="number" id="gW" min="1" max="300" step="1" inputmode="decimal"></label>
+        <label class="field">作りたい高さ（cm）<input type="number" id="gH" min="1" max="300" step="1" inputmode="decimal"></label>
+      </div>
+      <div class="result" id="gaugeResult" aria-live="polite"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="shelfH">
+      <h2 id="shelfH">編み図の棚</h2>
+      <p class="sub">名前を付けて棚に納めると、あとから呼び戻せます。同じ名前は上書きします。</p>
+      <div class="row" style="margin-top:0">
+        <input type="text" id="shelfName" maxlength="40" placeholder="編み図の名前" aria-label="編み図の名前" style="flex:1;min-width:160px">
+        <button class="btn primary" id="shelfSave" type="button">棚に納める</button>
+      </div>
+      <ul class="shelf" id="shelfList" style="margin-top:14px"></ul>
+      <p class="empty" id="shelfEmpty">棚はまだ空です。描いた模様を納めてみてください。</p>
+      <div class="row">
+        <button class="btn" id="pngBtn" type="button">PNGで書き出す</button>
+        <button class="btn" id="copyBtn" type="button">記号をコピー</button>
+        <button class="btn" id="shareBtn" type="button">共有リンクをコピー</button>
+      </div>
+    </section>
+  </div>
+</div>
+
+<footer>記録はこのブラウザの中だけに保存されます。共有リンクには編み図そのものが入っています。</footer>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+/*PURE-BEGIN*/
+var SYMBOLS=[
+  {g:"",n:"表編み"},{g:"−",n:"裏編み"},{g:"○",n:"かけ目"},
+  {g:"／",n:"右上2目一度"},{g:"＼",n:"左上2目一度"},{g:"人",n:"中上3目一度"},
+  {g:"●",n:"玉編み"},{g:"×",n:"交差編み"}
+];
+var SIZES=[12,16,20];
+function clampInt(v,lo,hi,def){v=Math.floor(Number(v));if(!isFinite(v))return def;return Math.min(hi,Math.max(lo,v));}
+function sanitizeCells(raw,size){
+  var out=new Array(size*size).fill(0);
+  if(!Array.isArray(raw))return out;
+  for(var i=0;i<Math.min(raw.length,out.length);i++){
+    var v=Math.floor(Number(raw[i]));
+    out[i]=(isFinite(v)&&v>=0&&v<SYMBOLS.length)?v:0;
+  }
+  return out;
+}
+function sanitizeState(raw){
+  var s={size:16,cells:null,row:1,totalRows:0,completions:0,shelf:[],
+    gauge:{sts:20,rows:28,w:40,h:50}};
+  if(!raw||typeof raw!=="object")raw={};
+  s.size=SIZES.indexOf(raw.size)>=0?raw.size:16;
+  s.cells=sanitizeCells(raw.cells,s.size);
+  s.row=clampInt(raw.row,1,s.size,1);
+  s.totalRows=clampInt(raw.totalRows,0,1000000,0);
+  s.completions=clampInt(raw.completions,0,100000,0);
+  if(raw.gauge&&typeof raw.gauge==="object"){
+    ["sts","rows","w","h"].forEach(function(k){
+      var v=Number(raw.gauge[k]);
+      if(isFinite(v)&&v>0)s.gauge[k]=Math.min(1000,Math.round(v*10)/10);
+    });
+  }
+  if(Array.isArray(raw.shelf)){
+    var seen={};
+    raw.shelf.forEach(function(it){
+      if(s.shelf.length>=60||!it||typeof it!=="object")return;
+      var name=String(it.name||"").trim().slice(0,40);
+      if(!name||seen[name])return;
+      var size=SIZES.indexOf(it.size)>=0?it.size:16;
+      seen[name]=1;
+      s.shelf.push({name:name,size:size,cells:sanitizeCells(it.cells,size),
+        row:clampInt(it.row,1,size,1)});
+    });
+  }
+  return s;
+}
+function resizeCells(cells,from,to){
+  var out=new Array(to*to).fill(0);
+  // 下の段を基準に残す（編み図は下から編むため）
+  for(var r=0;r<Math.min(from,to);r++)
+    for(var c=0;c<Math.min(from,to);c++)
+      out[(to-1-r)*to+c]=cells[(from-1-r)*from+c]||0;
+  return out;
+}
+function mirrorIndex(i,size){
+  var r=Math.floor(i/size),c=i%size;
+  return r*size+(size-1-c);
+}
+function encodeChart(size,cells){
+  return size+"."+cells.join("");
+}
+function decodeChart(str){
+  if(typeof str!=="string")return null;
+  var m=/^(12|16|20)\.([0-7]+)$/.exec(str.trim());
+  if(!m)return null;
+  var size=Number(m[1]);
+  if(m[2].length!==size*size)return null;
+  return {size:size,cells:m[2].split("").map(Number)};
+}
+function gaugeCalc(g,size){
+  var needSts=Math.round(g.sts*g.w/10);
+  var needRows=Math.round(g.rows*g.h/10);
+  var chartW=size/g.sts*10, chartH=size/g.rows*10;
+  var repeats=Math.floor(needSts/size);
+  return {needSts:needSts,needRows:needRows,chartW:chartW,chartH:chartH,repeats:repeats};
+}
+function chartText(size,cells){
+  var lines=[];
+  for(var r=0;r<size;r++){
+    var line="";
+    for(var c=0;c<size;c++){
+      var g=SYMBOLS[cells[r*size+c]].g;
+      line+=g===""?"・":g;
+    }
+    lines.push(line+"  "+(size-r)+"段目");
+  }
+  return lines.join("\n");
+}
+var RANKS=[[0,"糸をほどく人"],[16,"作り目ができる人"],[64,"模様が見えてきた人"],
+  [192,"段を数え忘れない人"],[480,"編み図帖の主"]];
+function rankOf(totalRows,shelfCount){
+  var score=totalRows+shelfCount*8,name=RANKS[0][1];
+  RANKS.forEach(function(r){if(score>=r[0])name=r[1];});
+  return name;
+}
+function sampleChart(size){
+  var cells=new Array(size*size).fill(0);
+  var mid=(size-1)/2;
+  for(var r=0;r<size;r++)for(var c=0;c<size;c++){
+    var d=Math.abs(c-mid)+Math.abs(r-mid);
+    if(Math.abs(d-(mid-1))<0.6)cells[r*size+c]=2;
+    else if(Math.abs(d-(mid-3.5))<0.6)cells[r*size+c]=1;
+    else if(d<1.6)cells[r*size+c]=6;
+  }
+  return cells;
+}
+/*PURE-END*/
+
+var KEY="amizu-cho-v1";
+var state;
+try{state=sanitizeState(JSON.parse(localStorage.getItem(KEY)||"null"));}
+catch(e){state=sanitizeState(null);}
+if(!localStorage.getItem(KEY)){state.cells=sampleChart(state.size);}
+var fromHash=decodeChart(decodeURIComponent(location.hash.replace(/^#c=/,"")));
+if(location.hash.indexOf("#c=")===0&&fromHash){
+  state.size=fromHash.size;state.cells=fromHash.cells;state.row=1;
+}
+var selected=2, undoStack=[], painting=false, strokeSnapDone=false;
+var $=function(id){return document.getElementById(id);};
+var chartEl=$("chart"), toastTimer=0;
+function toast(msg){
+  var t=$("toast");t.textContent=msg;t.classList.add("show");
+  clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.classList.remove("show");},2600);
+}
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify(state));}
+  catch(e){toast("保存できませんでした。ブラウザの保存容量を確認してください。");}
+}
+function snapshot(){
+  undoStack.push({size:state.size,cells:state.cells.slice(),row:state.row});
+  if(undoStack.length>50)undoStack.shift();
+  $("undoBtn").disabled=false;
+}
+function renderPalette(){
+  var p=$("palette");p.innerHTML="";
+  SYMBOLS.forEach(function(s,i){
+    var b=document.createElement("button");
+    b.type="button";b.className="sym";b.setAttribute("aria-pressed",i===selected?"true":"false");
+    b.setAttribute("aria-label",s.n);
+    b.innerHTML='<span class="g" aria-hidden="true">'+(s.g||"□")+'</span><span class="n">'+s.n+"</span>";
+    b.addEventListener("click",function(){selected=i;renderPalette();});
+    p.appendChild(b);
+  });
+}
+function cellLabel(i){
+  var r=state.size-Math.floor(i/state.size), c=(i%state.size)+1;
+  return r+"段目 "+c+"目 "+SYMBOLS[state.cells[i]].n;
+}
+function renderChart(){
+  chartEl.style.gridTemplateColumns="repeat("+state.size+",1fr)";
+  chartEl.innerHTML="";
+  var nowR=state.size-state.row;
+  for(var i=0;i<state.size*state.size;i++){
+    var b=document.createElement("button");
+    b.type="button";b.dataset.i=i;
+    var r=Math.floor(i/state.size),c=i%state.size;
+    b.className="cell s"+state.cells[i]
+      +((c+1)%5===0&&c<state.size-1?" edge-r":"")
+      +((state.size-r)%5===0&&r<state.size-1?" edge-b":"")
+      +(r===nowR?" now":"");
+    b.textContent=SYMBOLS[state.cells[i]].g;
+    b.setAttribute("aria-label",cellLabel(i));
+    chartEl.appendChild(b);
+  }
+  $("nowRowLabel").textContent=state.row;
+  $("rowNum").textContent=state.row;
+  $("rowBar").style.width=((state.row-1)/state.size*100)+"%";
+}
+function paint(i){
+  if(!strokeSnapDone){snapshot();strokeSnapDone=true;}
+  var targets=[i];
+  if($("mirrorChk").checked)targets.push(mirrorIndex(i,state.size));
+  var changed=false;
+  targets.forEach(function(t){
+    if(state.cells[t]!==selected){state.cells[t]=selected;changed=true;
+      var el=chartEl.children[t];
+      if(el){el.className=el.className.replace(/\bs\d\b/,"s"+selected);
+        el.textContent=SYMBOLS[selected].g;el.setAttribute("aria-label",cellLabel(t));}}
+  });
+  if(changed){save();renderRepeat();}
+}
+chartEl.addEventListener("pointerdown",function(e){
+  var b=e.target.closest(".cell");if(!b)return;
+  painting=true;strokeSnapDone=false;paint(Number(b.dataset.i));
+});
+chartEl.addEventListener("pointerover",function(e){
+  if(!painting)return;
+  var b=e.target.closest(".cell");if(b)paint(Number(b.dataset.i));
+});
+window.addEventListener("pointerup",function(){painting=false;});
+chartEl.addEventListener("keydown",function(e){
+  var b=e.target.closest(".cell");if(!b)return;
+  var i=Number(b.dataset.i),size=state.size,next=null;
+  if(e.key==="ArrowRight")next=Math.min(size*size-1,i+1);
+  if(e.key==="ArrowLeft")next=Math.max(0,i-1);
+  if(e.key==="ArrowDown")next=Math.min(size*size-1,i+size);
+  if(e.key==="ArrowUp")next=Math.max(0,i-size);
+  if(next!==null){e.preventDefault();chartEl.children[next].focus();}
+  if(e.key==="Enter"||e.key===" "){e.preventDefault();strokeSnapDone=false;paint(i);}
+});
+function renderRepeat(){
+  var cv=$("repeatCanvas"),ctx=cv.getContext("2d");
+  var tile=240,cell=tile/state.size;
+  ctx.fillStyle="#fffdf6";ctx.fillRect(0,0,cv.width,cv.height);
+  ctx.textAlign="center";ctx.textBaseline="middle";
+  ctx.font=Math.max(9,cell*0.72)+"px sans-serif";
+  var colors=["#33261d","#33506e","#a34a32","#5f7355","#5f7355","#b07d2b","#8a4a6b","#4a6b8a"];
+  for(var ty=0;ty<2;ty++)for(var tx=0;tx<3;tx++)
+    for(var r=0;r<state.size;r++)for(var c=0;c<state.size;c++){
+      var v=state.cells[r*state.size+c];
+      var x=tx*tile+c*cell,y=ty*tile+r*cell;
+      ctx.strokeStyle="#e7dbc0";ctx.strokeRect(x+.5,y+.5,cell,cell);
+      if(v){ctx.fillStyle=colors[v];ctx.fillText(SYMBOLS[v].g,x+cell/2,y+cell/2+1);}
+    }
+  ctx.strokeStyle="#b49b72";ctx.lineWidth=2;ctx.strokeRect(1,1,cv.width-2,cv.height-2);
+}
+function renderGauge(){
+  var g=state.gauge,r=gaugeCalc(g,state.size);
+  $("gaugeResult").innerHTML=
+    "作り目は <b>"+r.needSts+"目</b>、編む段数は <b>"+r.needRows+"段</b> が目安です。<br>"+
+    "いまの編み図1模様は約 <b>"+r.chartW.toFixed(1)+" × "+r.chartH.toFixed(1)+"cm</b>。"+
+    "幅には模様が <b>"+r.repeats+"回</b> 入ります"+(r.repeats===0?"（模様が幅より大きいので、目数を増やすか模様を小さく）":"")+"。";
+}
+function renderShelf(){
+  var ul=$("shelfList");ul.innerHTML="";
+  $("shelfEmpty").style.display=state.shelf.length?"none":"block";
+  state.shelf.forEach(function(it,idx){
+    var li=document.createElement("li");
+    li.innerHTML='<span class="nm"></span><span class="meta">'+it.size+"×"+it.size+"・"+it.row+"段目</span>";
+    li.querySelector(".nm").textContent=it.name;
+    var load=document.createElement("button");load.type="button";load.className="btn";load.textContent="開く";
+    load.addEventListener("click",function(){
+      snapshot();state.size=it.size;state.cells=it.cells.slice();state.row=it.row;
+      $("sizeSel").value=String(it.size);save();renderAll();toast("「"+it.name+"」を開きました。");
+    });
+    var del=document.createElement("button");del.type="button";del.className="btn";del.textContent="下ろす";
+    del.setAttribute("aria-label","「"+it.name+"」を棚から下ろす");
+    del.addEventListener("click",function(){
+      var removed=state.shelf.splice(idx,1)[0];save();renderAll();
+      toast("「"+removed.name+"」を下ろしました。戻すには棚へ納め直してください。");
+    });
+    li.appendChild(load);li.appendChild(del);ul.appendChild(li);
+  });
+}
+function renderRank(){
+  $("rankName").textContent=rankOf(state.totalRows,state.shelf.length);
+  $("totalRows").textContent=state.totalRows;
+  $("completions").textContent=state.completions;
+  $("shelfCount").textContent=state.shelf.length;
+}
+function renderAll(){renderChart();renderRepeat();renderGauge();renderShelf();renderRank();}
+
+$("sizeSel").value=String(state.size);
+$("sizeSel").addEventListener("change",function(){
+  var to=Number(this.value);if(to===state.size)return;
+  snapshot();state.cells=resizeCells(state.cells,state.size,to);
+  state.size=to;state.row=Math.min(state.row,to);save();renderAll();
+  toast(to+"×"+to+" にしました。下の段から残しています。");
+});
+$("undoBtn").disabled=true;
+$("undoBtn").addEventListener("click",function(){
+  var prev=undoStack.pop();if(!prev)return;
+  state.size=prev.size;state.cells=prev.cells;state.row=prev.row;
+  $("sizeSel").value=String(prev.size);
+  this.disabled=undoStack.length===0;save();renderAll();toast("ひとつ戻しました。");
+});
+$("clearBtn").addEventListener("click",function(){
+  snapshot();state.cells=new Array(state.size*state.size).fill(0);state.row=1;
+  save();renderAll();toast("全部ほどきました。「ひとつ戻す」で戻せます。");
+});
+$("rowNext").addEventListener("click",function(){
+  state.totalRows++;
+  if(state.row>=state.size){state.completions++;state.row=1;toast("編み上がりです。お疲れさまでした。");}
+  else state.row++;
+  save();renderChart();renderRank();
+});
+$("rowPrev").addEventListener("click",function(){
+  if(state.row>1)state.row--;save();renderChart();
+});
+[["gSts","sts"],["gRows","rows"],["gW","w"],["gH","h"]].forEach(function(pair){
+  var el=$(pair[0]);el.value=state.gauge[pair[1]];
+  el.addEventListener("input",function(){
+    var v=Number(el.value);
+    if(isFinite(v)&&v>0){state.gauge[pair[1]]=Math.min(1000,v);save();renderGauge();}
+  });
+});
+$("shelfSave").addEventListener("click",function(){
+  var name=$("shelfName").value.trim().slice(0,40);
+  if(!name)name="編み図"+(state.shelf.length+1);
+  var item={name:name,size:state.size,cells:state.cells.slice(),row:state.row};
+  var idx=state.shelf.findIndex(function(it){return it.name===name;});
+  if(idx>=0)state.shelf[idx]=item;else{
+    if(state.shelf.length>=60){toast("棚がいっぱいです（60点まで）。");return;}
+    state.shelf.push(item);
+  }
+  $("shelfName").value="";save();renderShelf();renderRank();
+  toast("「"+name+"」を棚に納めました。");
+});
+function copyText(text,okMsg){
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(function(){toast(okMsg);},
+      function(){toast("コピーできませんでした。");});
+  }else toast("このブラウザではコピーできませんでした。");
+}
+$("copyBtn").addEventListener("click",function(){
+  copyText(chartText(state.size,state.cells),"記号をコピーしました。");
+});
+$("shareBtn").addEventListener("click",function(){
+  var url=location.origin+location.pathname+"#c="+encodeChart(state.size,state.cells);
+  copyText(url,"共有リンクをコピーしました。");
+});
+$("pngBtn").addEventListener("click",function(){
+  var cell=48,pad=24,size=state.size;
+  var cv=document.createElement("canvas");
+  cv.width=pad*2+cell*size;cv.height=pad*2+cell*size;
+  var ctx=cv.getContext("2d");
+  ctx.fillStyle="#fffdf6";ctx.fillRect(0,0,cv.width,cv.height);
+  ctx.textAlign="center";ctx.textBaseline="middle";ctx.font="30px sans-serif";
+  var colors=["#33261d","#33506e","#a34a32","#5f7355","#5f7355","#b07d2b","#8a4a6b","#4a6b8a"];
+  for(var r=0;r<size;r++)for(var c=0;c<size;c++){
+    var v=state.cells[r*size+c],x=pad+c*cell,y=pad+r*cell;
+    ctx.strokeStyle=(c+1)%5===0||(size-r)%5===0?"#b49b72":"#e3d5b8";
+    ctx.strokeRect(x+.5,y+.5,cell,cell);
+    if(v){ctx.fillStyle=colors[v];ctx.fillText(SYMBOLS[v].g,x+cell/2,y+cell/2+1);}
+  }
+  ctx.strokeStyle="#7a3b2e";ctx.lineWidth=3;
+  ctx.strokeRect(pad,pad,cell*size,cell*size);
+  var a=document.createElement("a");
+  a.download="amizu-chart.png";a.href=cv.toDataURL("image/png");a.click();
+  toast("PNGを書き出しました（"+cv.width+"×"+cv.height+"）。");
+});
+renderPalette();renderAll();
+if(fromHash&&location.hash.indexOf("#c=")===0)toast("共有リンクの編み図を開きました。");
+</script>
+<script src="https://studysaltmuse.github.io/rating.js" defer></script>
+</body>
+</html>
