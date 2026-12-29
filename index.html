@@ -37,7 +37,7 @@ h1 .en{display:block;font-family:inherit;font-size:13px;letter-spacing:.28em;col
 .panel .sub{margin:0 0 14px;color:var(--muted);font-size:13.5px}
 /* 編み図 */
 .chart-frame{background:#fffdf6;border:2px solid var(--line2);border-radius:var(--r-m);padding:10px}
-.chart{display:grid;width:100%;aspect-ratio:1;touch-action:none;user-select:none;-webkit-user-select:none}
+.chart{display:grid;grid-auto-rows:1fr;width:100%;aspect-ratio:1;touch-action:none;user-select:none;-webkit-user-select:none}
 .cell{border:0;border-right:1px solid #e3d5b8;border-bottom:1px solid #e3d5b8;background:transparent;
   padding:0;display:flex;align-items:center;justify-content:center;
   font-size:clamp(10px,2.4vw,19px);line-height:1;color:var(--ink);border-radius:0;min-width:0}
@@ -80,6 +80,12 @@ canvas.repeat{width:100%;height:auto;display:block;background:#fffdf6;border:1px
 .progress{height:10px;background:var(--paper2);border-radius:99px;overflow:hidden;margin-top:12px}
 .progress i{display:block;height:100%;background:var(--terra);border-radius:99px;
   transition:width .25s ease}
+.reading{margin-top:14px;background:var(--paper2);border:1px solid var(--line);border-radius:var(--r-m);padding:12px 14px}
+.reading .dir{font-size:12.5px;font-weight:700;color:var(--muted);letter-spacing:.04em}
+.reading .txt{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:19px;line-height:1.7;color:var(--terra-d);margin:2px 0 6px;overflow-wrap:anywhere}
+.reading .net{font-size:13.5px;color:var(--muted)}
+.reading .net b{color:var(--terra-d);font-variant-numeric:tabular-nums}
+.reading .row{margin-top:10px}
 @media(prefers-reduced-motion:reduce){.progress i{transition:none}}
 .shelf{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .shelf li{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:var(--r-m);
@@ -147,6 +153,12 @@ footer{margin-top:8px;color:var(--muted);font-size:13px;border-top:1px solid var
         <button class="btn primary" id="rowNext" type="button">編めた、次へ</button>
       </div>
       <div class="progress" aria-hidden="true"><i id="rowBar" style="width:0%"></i></div>
+      <div class="reading" aria-live="polite">
+        <div class="dir" id="readingDir">奇数段：右から左へ読む</div>
+        <p class="txt" id="readingText"></p>
+        <div class="net" id="readingNet"></div>
+        <div class="row"><button class="btn" id="readingCopy" type="button">この段の読み上げをコピー</button></div>
+      </div>
     </section>
 
     <section class="panel" aria-labelledby="repeatH">
@@ -174,6 +186,7 @@ footer{margin-top:8px;color:var(--muted);font-size:13px;border-top:1px solid var
         <input type="text" id="shelfName" maxlength="40" placeholder="編み図の名前" aria-label="編み図の名前" style="flex:1;min-width:160px">
         <button class="btn primary" id="shelfSave" type="button">棚に納める</button>
       </div>
+      <div class="row" id="shelfUndoRow" hidden><button class="btn" id="shelfUndo" type="button">下ろした編み図を棚に戻す</button></div>
       <ul class="shelf" id="shelfList" style="margin-top:14px"></ul>
       <p class="empty" id="shelfEmpty">棚はまだ空です。描いた模様を納めてみてください。</p>
       <div class="row">
@@ -297,6 +310,28 @@ function sampleChart(size){
   }
   return cells;
 }
+var SHORT_NAMES=["表","裏","かけ目","右上2目一度","左上2目一度","中上3目一度","玉編み","交差編み"];
+/* 1マス編んだときの目数の増減。玉編み・交差編みは編み方で変わるので null（除いて数える） */
+var STITCH_DELTA=[0,0,1,-1,-1,-2,null,null];
+function rowReading(size,cells,row){
+  var r=size-row, order=[], c;
+  if(row%2===1){for(c=size-1;c>=0;c--)order.push(cells[r*size+c]);}
+  else{for(c=0;c<size;c++)order.push(cells[r*size+c]);}
+  var runs=[];
+  order.forEach(function(v){
+    if(runs.length&&runs[runs.length-1].v===v)runs[runs.length-1].n++;
+    else runs.push({v:v,n:1});
+  });
+  var text=runs.map(function(run){
+    if(run.n===1)return SHORT_NAMES[run.v];
+    return (run.v<=1)?SHORT_NAMES[run.v]+run.n:SHORT_NAMES[run.v]+"×"+run.n;
+  }).join("、");
+  var net=0,uncertain=0;
+  order.forEach(function(v){
+    if(STITCH_DELTA[v]===null)uncertain++;else net+=STITCH_DELTA[v];
+  });
+  return {row:row,dir:(row%2===1?"right":"left"),text:text,net:net,uncertain:uncertain,runs:runs};
+}
 /*PURE-END*/
 
 var KEY="amizu-cho-v1";
@@ -308,7 +343,7 @@ var fromHash=decodeChart(decodeURIComponent(location.hash.replace(/^#c=/,"")));
 if(location.hash.indexOf("#c=")===0&&fromHash){
   state.size=fromHash.size;state.cells=fromHash.cells;state.row=1;
 }
-var selected=2, undoStack=[], painting=false, strokeSnapDone=false;
+var selected=2, undoStack=[], painting=false, strokeSnapDone=false, lastRemoved=null;
 var $=function(id){return document.getElementById(id);};
 var chartEl=$("chart"), toastTimer=0;
 function toast(msg){
@@ -331,7 +366,11 @@ function renderPalette(){
     b.type="button";b.className="sym";b.setAttribute("aria-pressed",i===selected?"true":"false");
     b.setAttribute("aria-label",s.n);
     b.innerHTML='<span class="g" aria-hidden="true">'+(s.g||"□")+'</span><span class="n">'+s.n+"</span>";
-    b.addEventListener("click",function(){selected=i;renderPalette();});
+    b.addEventListener("click",function(){
+      selected=i;
+      p.querySelectorAll(".sym").forEach(function(el,j){
+        el.setAttribute("aria-pressed",j===selected?"true":"false");});
+    });
     p.appendChild(b);
   });
 }
@@ -370,7 +409,7 @@ function paint(i){
       if(el){el.className=el.className.replace(/\bs\d\b/,"s"+selected);
         el.textContent=SYMBOLS[selected].g;el.setAttribute("aria-label",cellLabel(t));}}
   });
-  if(changed){save();renderRepeat();}
+  if(changed){save();renderRepeat();renderRowGuide();}
 }
 chartEl.addEventListener("pointerdown",function(e){
   var b=e.target.closest(".cell");if(!b)return;
@@ -417,6 +456,7 @@ function renderGauge(){
 function renderShelf(){
   var ul=$("shelfList");ul.innerHTML="";
   $("shelfEmpty").style.display=state.shelf.length?"none":"block";
+  $("shelfUndoRow").hidden=!lastRemoved;
   state.shelf.forEach(function(it,idx){
     var li=document.createElement("li");
     li.innerHTML='<span class="nm"></span><span class="meta">'+it.size+"×"+it.size+"・"+it.row+"段目</span>";
@@ -429,8 +469,8 @@ function renderShelf(){
     var del=document.createElement("button");del.type="button";del.className="btn";del.textContent="下ろす";
     del.setAttribute("aria-label","「"+it.name+"」を棚から下ろす");
     del.addEventListener("click",function(){
-      var removed=state.shelf.splice(idx,1)[0];save();renderAll();
-      toast("「"+removed.name+"」を下ろしました。戻すには棚へ納め直してください。");
+      lastRemoved={item:state.shelf.splice(idx,1)[0],index:idx};save();renderAll();
+      toast("「"+lastRemoved.item.name+"」を下ろしました。下のボタンで戻せます。");
     });
     li.appendChild(load);li.appendChild(del);ul.appendChild(li);
   });
@@ -441,7 +481,17 @@ function renderRank(){
   $("completions").textContent=state.completions;
   $("shelfCount").textContent=state.shelf.length;
 }
-function renderAll(){renderChart();renderRepeat();renderGauge();renderShelf();renderRank();}
+function renderRowGuide(){
+  var rd=rowReading(state.size,state.cells,state.row);
+  $("readingDir").textContent=rd.row+"段目："+(rd.dir==="right"?"奇数段、右から左へ読む":"偶数段、左から右へ読む");
+  $("readingText").textContent=rd.text;
+  var netMsg=rd.net===0?"この段で目数は<b>変わりません</b>。"
+    :rd.net>0?"この段で目数が<b>"+rd.net+"目 増えます</b>。模様を繰り返すなら、減らし目との釣り合いを確かめてください。"
+    :"この段で目数が<b>"+(-rd.net)+"目 減ります</b>。模様を繰り返すなら、かけ目との釣り合いを確かめてください。";
+  if(rd.uncertain>0)netMsg+="（玉編み・交差編み "+rd.uncertain+"マスは編み方で目数が変わるため除いています）";
+  $("readingNet").innerHTML=netMsg;
+}
+function renderAll(){renderChart();renderRepeat();renderGauge();renderShelf();renderRank();renderRowGuide();}
 
 $("sizeSel").value=String(state.size);
 $("sizeSel").addEventListener("change",function(){
@@ -465,10 +515,11 @@ $("rowNext").addEventListener("click",function(){
   state.totalRows++;
   if(state.row>=state.size){state.completions++;state.row=1;toast("編み上がりです。お疲れさまでした。");}
   else state.row++;
-  save();renderChart();renderRank();
+  save();renderChart();renderRank();renderRowGuide();
 });
 $("rowPrev").addEventListener("click",function(){
-  if(state.row>1)state.row--;save();renderChart();
+  if(state.row>1){state.row--;state.totalRows=Math.max(0,state.totalRows-1);}
+  save();renderChart();renderRank();renderRowGuide();
 });
 [["gSts","sts"],["gRows","rows"],["gW","w"],["gH","h"]].forEach(function(pair){
   var el=$(pair[0]);el.value=state.gauge[pair[1]];
@@ -521,6 +572,21 @@ $("pngBtn").addEventListener("click",function(){
   var a=document.createElement("a");
   a.download="amizu-chart.png";a.href=cv.toDataURL("image/png");a.click();
   toast("PNGを書き出しました（"+cv.width+"×"+cv.height+"）。");
+});
+$("readingCopy").addEventListener("click",function(){
+  var rd=rowReading(state.size,state.cells,state.row);
+  copyText(rd.row+"段目（"+(rd.dir==="right"?"右から":"左から")+"）: "+rd.text,
+    rd.row+"段目の読み上げをコピーしました。");
+});
+$("shelfUndo").addEventListener("click",function(){
+  if(!lastRemoved)return;
+  var item=lastRemoved.item;
+  if(state.shelf.some(function(it){return it.name===item.name;})){
+    toast("同じ名前が棚にあるため戻せませんでした。");return;
+  }
+  state.shelf.splice(Math.min(lastRemoved.index,state.shelf.length),0,item);
+  lastRemoved=null;save();renderShelf();renderRank();
+  toast("「"+item.name+"」を棚に戻しました。");
 });
 renderPalette();renderAll();
 if(fromHash&&location.hash.indexOf("#c=")===0)toast("共有リンクの編み図を開きました。");
